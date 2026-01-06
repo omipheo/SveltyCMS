@@ -25,7 +25,8 @@ name: Playwright and Bun Tests
 
 on:
   push:
-    branches: [main, next]
+    # Run on main, next, and any test branches
+    branches: [main, next, 'test/**']
   pull_request:
     branches: [main, next]
   workflow_dispatch: {}
