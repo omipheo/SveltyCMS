@@ -69,7 +69,7 @@ jobs:
           path: |
             ~/.bun/install/cache
             node_modules
-          key: ${{ runner.os }}-bun-${{ hashFiles('**/bun.lockb') }}
+          key: ${{ runner.os }}-bun-${{ hashFiles('**/bun.lock') }}
           restore-keys: |
             ${{ runner.os }}-bun-
 
@@ -183,9 +183,15 @@ jobs:
       - name: Start Preview Server
         run: |
           echo "🚀 Starting preview server on port 4173..."
-          bun run preview &
+          nohup bun run preview > /tmp/preview-server.log 2>&1 &
+          PREVIEW_PID=$!
+          echo "PREVIEW_PID=$PREVIEW_PID" >> $GITHUB_ENV
           echo "⏳ Waiting for server to be ready..."
-          bun x wait-on http://localhost:4173 -t 60000
+          timeout 60 bash -c 'until curl -f http://localhost:4173 > /dev/null 2>&1; do sleep 1; done' || {
+            echo "❌ Server failed to start. Logs:"
+            cat /tmp/preview-server.log
+            exit 1
+          }
           echo "✅ Preview server is ready!"
 
       - name: Run Integration Tests
@@ -193,6 +199,17 @@ jobs:
         env:
           TEST_MODE: 'true' # Ensures server loads config/private.test.ts instead of config/private.ts
           API_BASE_URL: 'http://localhost:4173'
+
+      - name: Stop Preview Server
+        if: always()
+        run: |
+          echo "🛑 Stopping preview server..."
+          if [ ! -z "$PREVIEW_PID" ]; then
+            kill $PREVIEW_PID 2>/dev/null || true
+          fi
+          pkill -f "bun run preview" || true
+          lsof -ti:4173 | xargs kill -9 2>/dev/null || true
+          echo "✅ Server stopped"
 
   # ------------------------------------------------------------------
   # 3. E2E Tests (Requires Server + MongoDB + Browser)
@@ -287,9 +304,15 @@ jobs:
       - name: Start Preview Server
         run: |
           echo "🚀 Starting preview server on port 4173..."
-          bun run preview &
+          nohup bun run preview > /tmp/preview-server.log 2>&1 &
+          PREVIEW_PID=$!
+          echo "PREVIEW_PID=$PREVIEW_PID" >> $GITHUB_ENV
           echo "⏳ Waiting for server to be ready..."
-          bun x wait-on http://localhost:4173 -t 60000
+          timeout 60 bash -c 'until curl -f http://localhost:4173 > /dev/null 2>&1; do sleep 1; done' || {
+            echo "❌ Server failed to start. Logs:"
+            cat /tmp/preview-server.log
+            exit 1
+          }
           echo "✅ Preview server is ready!"
 
       # =================================================================
@@ -343,6 +366,17 @@ jobs:
           echo "=== Running main E2E suite ==="
           # --grep-invert skips the setup wizard and RBAC since we just ran them
           bunx playwright test --project=chromium --reporter=list --grep-invert "setup-wizard|role-based"
+
+      - name: Stop Preview Server
+        if: always()
+        run: |
+          echo "🛑 Stopping preview server..."
+          if [ ! -z "$PREVIEW_PID" ]; then
+            kill $PREVIEW_PID 2>/dev/null || true
+          fi
+          pkill -f "bun run preview" || true
+          lsof -ti:4173 | xargs kill -9 2>/dev/null || true
+          echo "✅ Server stopped"
 
       - uses: actions/upload-artifact@v4
         if: always()
